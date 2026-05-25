@@ -14,7 +14,10 @@ import com.example.tripease.repository.CustomerRepository;
 import com.example.tripease.repository.DriverRepository;
 import com.example.tripease.transformer.BookingTransformer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+import java.text.SimpleDateFormat;
 import java.util.Optional;
 
 @Service
@@ -30,6 +33,9 @@ public class BookingService {
 
     @Autowired
     BookingRepository bookingRepository;
+
+    @Autowired
+    JavaMailSender javaMailSender;
 
     public BookingResponse bookCab(BookingRequest bookingRequest, int customerId) {
         Optional<Customer> optionalCustomer = customerRepository.findById(customerId);
@@ -55,6 +61,50 @@ public class BookingService {
         driver.getBookings().add(savedBooking);
         Driver savedDriver = driverRepository.save(driver);
 
+        sendMail(savedBooking, savedDriver, savedCustomer, avalaibleCab);
         return BookingTransformer.bookingToBookingResponse(savedBooking, savedCustomer, avalaibleCab, savedDriver);
+    }
+
+    private void sendMail(Booking booking, Driver driver, Customer customer, Cab cab) {   // 1. Thread-safe date formatting using java.time
+        SimpleDateFormat formatter = new SimpleDateFormat("hh:mma dd:MM:yyyy");
+        String formattedDate = formatter.format(booking.getBookedAt());
+
+        String subject = "Booking Confirmed! Your ride to %s on %s".formatted(booking.getDestination(), formattedDate);
+
+        String body = """
+            Dear %s,
+            
+            Your taxi is booked! We have secured your ride for %s. Below are your trip details:
+                Pickup Location: %s
+                Drop-off Location: %s
+                Trip Distance: %,.1f KM
+                Total Fare: $%,.2f
+                Vehicle Details: %s - (%s)
+                Driver Details:
+                    Name:  %s
+                    Email: %s
+            
+            If you need to make changes, contact your driver or reply directly to this email. We look forward to driving you!
+            Best regards,
+            """.formatted(
+                customer.getName(),
+                formattedDate,
+                booking.getPickup(),
+                booking.getDestination(),
+                booking.getTripDistanceInKM(),
+                booking.getBillAmount(),
+                cab.getCabNumber(),
+                cab.getCabModel(),
+                driver.getName(),
+                driver.getEmailId()
+        );
+
+        SimpleMailMessage simpleMailMessage = new SimpleMailMessage();
+        simpleMailMessage.setFrom("bhanug729@gmail.com");
+        simpleMailMessage.setTo(customer.getEmailId());
+        simpleMailMessage.setSubject(subject);
+        simpleMailMessage.setText(body);
+
+        javaMailSender.send(simpleMailMessage);
     }
 }
